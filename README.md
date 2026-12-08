@@ -54,3 +54,29 @@ Models: `proposed` (PGAT-FiLM), ablations `abl_backbone_only`, `abl_no_film`, `a
 ## Licence
 
 MIT
+
+## Round 2 analyses (reviewer items N1–N4)
+
+`kaggle_round2.ipynb` runs these on Kaggle; `r2_run.py --name <bell|black> --steps ...` runs them anywhere.
+All of them reuse the Round 1 split file, so the held-out test set is unchanged.
+
+| Step | Script | Purpose |
+|---|---|---|
+| `dup` | `r2_dup_check.py` | Near-duplicate check that is invariant to the 8 flips/rotations and to small centre crops. Hash matches are confirmed by SSIM ≥ 0.90 and shown for visual inspection. Optional re-split (`--resplit`). |
+| `seeds` | `train_eval.py --mode test --seed 42/43/44` | Final models for all 16 models with three seeds. |
+| `tune` | `r2_tune_extended.py` | PGAT-FiLM search beyond the Round 1 boundary (k ∈ {12, 16, 24, 48}, M ∈ {1, 2}), plus equal-budget (12-trial) learning-rate/weight-decay tuning of ResNet-50 and Swin-T. |
+| `plantdoc` | `r2_prepare_plantdoc.py`, `r2_eval_external.py` | Bell pepper field images from PlantDoc (whole photographs and single-leaf crops). Already-trained models only, no retraining; clustered bootstrap CIs; exact McNemar with Holm correction. |
+| `masked` | `r2_make_masked.py` | Leaf-only, background-only and corners-only controls on bell pepper. |
+| `cvpred` | `train_eval.py` (now saves `cv_predictions.csv`), `r2_cv_perclass.py` | Per-class CV errors and the class pairs that get confused. |
+| `figures` | `r2_misclassified_fig.py`, `r2_seeds_summary.py` | Every misclassified test image; test results over seeds; condensed Table 4. |
+
+PlantDoc: Singh et al. (2020), CC BY 4.0, https://github.com/pratikkayal/PlantDoc-Dataset and
+https://github.com/pratikkayal/PlantDoc-Object-Detection-Dataset.
+
+`r2_add_dois.py --docx <manuscript>.docx --out <manuscript>_dois.docx --mailto <your e-mail>` adds missing DOIs to the
+reference list, but only after confirming each one against Crossref by title and year. Each added DOI is highlighted,
+and a report lists every reference it could not match.
+
+## Data files for the paper
+
+`paper_data.zip` contains the split files (with near-duplicate groups and set assignments), the PlantDoc test lists and all per-image predictions used in the paper. See `README.md` inside the zip.

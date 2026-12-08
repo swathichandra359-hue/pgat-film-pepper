@@ -66,6 +66,29 @@ def near_duplicate_groups(paths, thresh, ids=None):
     return np.array([find(i) for i in range(n)]), pairs
 
 
+def assign_splits(df, test_size=0.15, folds=5, repeats=3, seed=42):
+    """Group-wise stratified held-out test set + repeated stratified group k-fold CV on the rest.
+    Expects columns label and group; adds is_test and cv_r0..cv_r{repeats-1}. Also used by r2_dup_check.py."""
+    df = df.copy().reset_index(drop=True)
+    n_split = max(2, int(round(1 / test_size)))
+    sgkf = StratifiedGroupKFold(n_splits=n_split, shuffle=True, random_state=seed)
+    _, test_idx = next(sgkf.split(df, df.label, df.group))
+    df["is_test"] = False
+    df.loc[test_idx, "is_test"] = True
+    dev = df[~df.is_test]
+    for r in range(repeats):
+        col = f"cv_r{r}"; df[col] = -1
+        sg = StratifiedGroupKFold(n_splits=folds, shuffle=True, random_state=seed + r)
+        for f, (_, vi) in enumerate(sg.split(dev, dev.label, dev.group)):
+            df.loc[dev.index[vi], col] = f
+    # leakage checks
+    assert not set(df[df.is_test].group) & set(df[~df.is_test].group), "group leakage between dev and test"
+    for r in range(repeats):
+        g = df[~df.is_test].groupby("group")[f"cv_r{r}"].nunique()
+        assert (g == 1).all(), "group split across CV folds"
+    return df
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data_dir", required=True)
@@ -102,26 +125,7 @@ def main():
         print(f"WARNING: the largest group holds {sizes.max()} images ({100 * sizes.max() / len(df):.1f}%). "
               f"Distinct leaves are probably being merged - rerun with a smaller --hash_thresh (e.g. 4 or 2).")
 
-    # ---- held-out test set (group-wise, stratified)
-    n_split = max(2, int(round(1 / a.test_size)))
-    sgkf = StratifiedGroupKFold(n_splits=n_split, shuffle=True, random_state=a.seed)
-    _, test_idx = next(sgkf.split(df, df.label, df.group))
-    df["is_test"] = False
-    df.loc[test_idx, "is_test"] = True
-
-    # ---- repeated stratified group k-fold on the development data
-    dev = df[~df.is_test]
-    for r in range(a.repeats):
-        col = f"cv_r{r}"; df[col] = -1
-        sg = StratifiedGroupKFold(n_splits=a.folds, shuffle=True, random_state=a.seed + r)
-        for f, (_, vi) in enumerate(sg.split(dev, dev.label, dev.group)):
-            df.loc[dev.index[vi], col] = f
-
-    # ---- leakage checks
-    assert not set(df[df.is_test].group) & set(df[~df.is_test].group), "group leakage between dev and test"
-    for r in range(a.repeats):
-        g = df[~df.is_test].groupby("group")[f"cv_r{r}"].nunique()
-        assert (g == 1).all(), "group split across CV folds"
+    df = assign_splits(df, a.test_size, a.folds, a.repeats, a.seed)
 
     csv = os.path.join(a.out, f"{a.name}_split.csv")
     df.to_csv(csv, index=False)

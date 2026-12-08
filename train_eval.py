@@ -160,7 +160,7 @@ def main():
     dev = df[~df.is_test].reset_index(drop=True); test = df[df.is_test].reset_index(drop=True)
 
     if args.mode in ("cv", "both"):
-        rows = []; cv_cols = sorted(c for c in df.columns if c.startswith("cv_r"))
+        rows, pred_rows = [], []; cv_cols = sorted(c for c in df.columns if c.startswith("cv_r"))
         runs = [(c, f) for c in cv_cols for f in sorted(dev[c].unique())][: args.max_folds]
         for i, (col, f) in enumerate(runs):
             print(f"[{args.model}] CV {col} fold {f} ({i + 1}/{len(runs)})")
@@ -170,6 +170,13 @@ def main():
             m, _ = compute_metrics(y, p, n_classes)
             rows.append(dict(repeat=col, fold=int(f), train_time_s=tt, **m))
             pd.DataFrame(rows).to_csv(os.path.join(out, "cv_metrics.csv"), index=False)
+            # per-image CV predictions (Round 2: per-class CV errors)
+            pr = ev[["path", "label", "class_name", "group"]].copy()
+            pr["repeat"], pr["fold"], pr["pred"] = col, int(f), p.argmax(1)
+            for k, c in enumerate(classes):
+                pr[f"prob_{c}"] = p[:, k]
+            pred_rows.append(pr)
+            pd.concat(pred_rows).to_csv(os.path.join(out, "cv_predictions.csv"), index=False)
         cv = pd.DataFrame(rows)
         summary = cv.drop(columns=["repeat", "fold"]).agg(["mean", "std"])
         summary.to_csv(os.path.join(out, "cv_summary.csv"))
